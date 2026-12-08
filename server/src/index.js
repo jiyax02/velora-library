@@ -8,15 +8,22 @@ import jwt from "jsonwebtoken";
 import { randomBytes } from "crypto";
 import { User, Book, DVD, Loan, Payment } from "./models.js";
 
-dotenv.config();
+
+
+// dotenv.config();
 
 const app = express();
+
+const asyncRoute = fn => (req, res, next) =>
+  Promise.resolve(fn(req, res, next)).catch(next);
 
 app.use(cors({
   origin: process.env.CLIENT_URL || "http://localhost:5173"
 }));
 
 app.use(express.json({ limit: "1mb" }));
+
+
 
 // VERCEL SERVERLESS DATABASE CONNECTION
 let dbPromise = null;
@@ -1068,4 +1075,25 @@ async function seedAdmin() {
 
 // ---------------- VERCEL EXPORT ----------------
 
+
+// ---------------- SERVER START / VERCEL EXPORT ----------------
+
+const isVercel = process.env.VERCEL === "1";
+
+if (!isVercel) {
+  const port = process.env.PORT || 5000;
+
+  connectDatabase()
+    .then(() => {
+      app.listen(port, () => {
+        console.log(`Velora API running on http://localhost:${port}`);
+      });
+    })
+    .catch(err => {
+      console.error("MongoDB connection failed:", err.message);
+      process.exit(1);
+    });
+}
+
 export default app;
+

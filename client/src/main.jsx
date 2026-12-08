@@ -690,7 +690,7 @@ useEffect(()=>{
       for(const searchTerm of searches){
         const response=await api.get(`/search/${endpoint}`,{
           params:{q:searchTerm},
-          timeout:20000
+          timeout:25000
         });
 
         if(Array.isArray(response.data)&&response.data.length){
