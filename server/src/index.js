@@ -18,8 +18,39 @@ app.use(cors({
 
 app.use(express.json({ limit: "1mb" }));
 
-const asyncRoute = fn => (req, res, next) =>
-  Promise.resolve(fn(req, res, next)).catch(next);
+// VERCEL SERVERLESS DATABASE CONNECTION
+let dbPromise = null;
+
+async function connectDatabase() {
+  if (mongoose.connection.readyState === 1) return;
+
+  if (!process.env.MONGO_URI || !process.env.JWT_SECRET) {
+    throw new Error("MONGO_URI or JWT_SECRET is missing.");
+  }
+
+  if (mongoose.connection.readyState === 2 && dbPromise) {
+    return dbPromise;
+  }
+
+  dbPromise = mongoose.connect(process.env.MONGO_URI)
+    .then(async () => {
+      await seedAdmin();
+      console.log("MongoDB connected successfully.");
+    })
+    .catch(error => {
+      dbPromise = null;
+      throw error;
+    });
+
+  return dbPromise;
+}
+
+// Connect before handling API requests
+app.use(asyncRoute(async (req, res, next) => {
+  await connectDatabase();
+  next();
+}));
+
 
 const tokenFor = user =>
   jwt.sign(
@@ -1016,21 +1047,25 @@ async function seedAdmin() {
 
 // ---------------- START SERVER ----------------
 
-const port = process.env.PORT || 5000;
+// const port = process.env.PORT || 5000;
 
-if (!process.env.MONGO_URI || !process.env.JWT_SECRET) {
-  console.error("Missing MONGO_URI or JWT_SECRET in server/.env");
-  process.exit(1);
-}
+// if (!process.env.MONGO_URI || !process.env.JWT_SECRET) {
+//   console.error("Missing MONGO_URI or JWT_SECRET in server/.env");
+//   process.exit(1);
+// }
 
-mongoose.connect(process.env.MONGO_URI)
-  .then(seedAdmin)
-  .then(() => {
-    app.listen(port, () => {
-      console.log(`Velora API running on http://localhost:${port}`);
-    });
-  })
-  .catch(err => {
-    console.error("MongoDB connection failed:", err.message);
-    process.exit(1);
-  });
+// mongoose.connect(process.env.MONGO_URI)
+//   .then(seedAdmin)
+//   .then(() => {
+//     app.listen(port, () => {
+//       console.log(`Velora API running on http://localhost:${port}`);
+//     });
+//   })
+//   .catch(err => {
+//     console.error("MongoDB connection failed:", err.message);
+//     process.exit(1);
+//   });
+
+// ---------------- VERCEL EXPORT ----------------
+
+export default app;
