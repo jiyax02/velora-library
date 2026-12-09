@@ -10,15 +10,30 @@ import { User, Book, DVD, Loan, Payment } from "./models.js";
 
 
 
-// dotenv.config();
+dotenv.config();
 
 const app = express();
 
 const asyncRoute = fn => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
 
+const allowedOrigins = [
+  "http://localhost:5173",
+  "http://localhost:5174",
+  "https://velora-library-woad.vercel.app",
+  process.env.CLIENT_URL
+].filter(Boolean);
+
 app.use(cors({
-  origin: process.env.CLIENT_URL || "http://localhost:5173"
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+
+    console.log("Blocked CORS origin:", origin);
+    return callback(new Error("Not allowed by CORS"));
+  },
+  credentials: true
 }));
 
 app.use(express.json({ limit: "1mb" }));
