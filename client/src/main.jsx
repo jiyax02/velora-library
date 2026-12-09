@@ -1,12 +1,10 @@
 
-
 import React,{useEffect,useMemo,useState} from "react";
 import{createRoot}from"react-dom/client";
 import axios from"axios";
 import{BookOpen,LayoutDashboard,Users,Disc3,ArrowLeftRight,LogOut,Plus,Search,Trash2,RotateCcw,Library,AlertCircle,Globe,ExternalLink,FileText,Settings,Clock,Wallet,CheckCircle2,Menu,X,Sparkles,ShieldCheck}from"lucide-react";
 import{BarChart,Bar,XAxis,YAxis,Tooltip,ResponsiveContainer,CartesianGrid}from"recharts";
 import"./style.css";
-
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
@@ -19,7 +17,6 @@ api.interceptors.request.use(c => {
   if (t) c.headers.Authorization = `Bearer ${t}`;
   return c;
 });
-
 
 api.interceptors.request.use(c=>{
  const t=localStorage.getItem("velora_token");
@@ -662,8 +659,7 @@ function App(){
     {name:"Overdue",count:stats.overdue||overdue.length}
    ];
 
-
-useEffect(()=>{
+ useEffect(()=>{
   if(!user||!["Books","DVDs"].includes(page)){
     setPopularLoading(false);
     return;
@@ -733,8 +729,7 @@ useEffect(()=>{
   return()=>{
     cancelled=true;
   };
-},[page,user]);
-
+ },[page,user]);
 
  const card=(label,value,Icon,sub)=>
   <div className="stat-card hover-float">
@@ -744,6 +739,7 @@ useEffect(()=>{
    <small>{sub}</small>
   </div>;
 
+ // MOBILE RESPONSIVE TABLE: BOOKS AND DVDS
  const itemTable=(items,type)=>
   <div className="table-wrap">
    <table>
@@ -761,7 +757,7 @@ useEffect(()=>{
     <tbody>
      {items.map(x=>
       <tr key={x._id}>
-       <td>
+       <td data-label="Title">
         <div className="item-cell">
          {x.image
           ?<img src={x.image} onError={e=>e.currentTarget.src=imageFallback}/>
@@ -775,24 +771,24 @@ useEffect(()=>{
         </div>
        </td>
 
-       <td>
+       <td data-label={type==="Book"?"Author / ISBN":"Director"}>
         {type==="Book"
          ?`${x.author||"—"}${x.isbn?` · ${x.isbn}`:""}`
          :x.director||"—"
         }
        </td>
 
-       <td>{x.category||"General"}</td>
-       <td>{x.totalCopies}</td>
+       <td data-label="Category">{x.category||"General"}</td>
+       <td data-label="Copies">{x.totalCopies}</td>
 
-       <td>
+       <td data-label="Availability">
         <span className={x.availableCopies>0?"pill good":"pill warn"}>
          {x.availableCopies} available
         </span>
        </td>
 
        {(staff||member)&&
-        <td>
+        <td data-label="Actions">
          {staff&&<>
           <button
            className="icon-btn"
@@ -1396,12 +1392,12 @@ useEffect(()=>{
          <tbody>
           {members.map(m=>
            <tr key={m._id}>
-            <td><b>{m.name}</b></td>
-            <td>{m.email}</td>
-            <td>{m.phone||"—"}</td>
-            <td>{m.memberCode||"—"}</td>
+            <td data-label="Member"><b>{m.name}</b></td>
+            <td data-label="Email">{m.email}</td>
+            <td data-label="Phone">{m.phone||"—"}</td>
+            <td data-label="Member ID">{m.memberCode||"—"}</td>
 
-            <td>
+            <td data-label="Role">
              {user.role==="Admin"&&m.role!=="Admin"?
               <select
                className="role-select"
@@ -1415,7 +1411,7 @@ useEffect(()=>{
              }
             </td>
 
-            <td>
+            <td data-label="Actions">
              <button
               className="icon-btn"
               onClick={()=>{
@@ -1586,19 +1582,19 @@ useEffect(()=>{
          <tbody>
           {payments.map(p=>
            <tr key={p._id}>
-            <td>{p.method}</td>
-            <td>{p.walletAccount||"—"}</td>
-            <td>{p.transactionRef}</td>
-            <td>{money(p.amount)}</td>
+            <td data-label="Method">{p.method}</td>
+            <td data-label="Wallet account">{p.walletAccount||"—"}</td>
+            <td data-label="Transaction ID">{p.transactionRef}</td>
+            <td data-label="Amount">{money(p.amount)}</td>
 
-            <td>
+            <td data-label="Status">
              <span className={`pill ${p.status==="Verified"?"good":p.status==="Rejected"?"warn":""}`}>
               {p.status==="Verified"?"Successful":p.status}
              </span>
             </td>
 
             {staff&&
-             <td>
+             <td data-label="Verify">
               {p.status==="Pending"&&<>
                <button className="small-primary" onClick={()=>verifyPayment(p,"Verified")}>
                 Verify
@@ -2042,22 +2038,25 @@ function LoanTable({loans,staff,onReturn}){
     <tbody>
      {loans.map(l=>
       <tr key={l._id}>
-       <td>
+       <td data-label="Item">
         <b>{l.itemTitle}</b>
         <small>{l.itemType}</small>
        </td>
 
-       <td>
+       <td data-label="Member">
         <b>{l.member?.name||"You"}</b>
         {l.member?.email&&<small>{l.member.email}</small>}
         {l.member?.memberCode&&<small>{l.member.memberCode}</small>}
        </td>
 
-       <td>{l.issueDate?new Date(l.issueDate).toLocaleString():"—"}</td>
-       <td>{date(l.dueDate)}</td>
-       <td>{l.returnDate?date(l.returnDate):"—"}</td>
+       <td data-label="Issue date & time">
+        {l.issueDate?new Date(l.issueDate).toLocaleString():"—"}
+       </td>
 
-       <td>
+       <td data-label="Due date">{date(l.dueDate)}</td>
+       <td data-label="Return date">{l.returnDate?date(l.returnDate):"—"}</td>
+
+       <td data-label="Status">
         <span className={`pill ${l.status==="Returned"?"good":new Date(l.dueDate)<new Date()?"warn":""}`}>
          {l.status==="Issued"&&new Date(l.dueDate)<new Date()
           ?"Overdue"
@@ -2066,7 +2065,7 @@ function LoanTable({loans,staff,onReturn}){
         </span>
        </td>
 
-       <td>
+       <td data-label="Action">
         {l.status==="Issued"&&staff&&
          <button className="small-primary" onClick={()=>onReturn(l)}>
           <RotateCcw size={14}/> Return
