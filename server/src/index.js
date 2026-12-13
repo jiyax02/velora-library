@@ -414,29 +414,46 @@ for (const [path, Model] of Object.entries(models)) {
     res.json(current);
   }));
 
-  app.delete(`/api/${path}/:id`, auth, staffOnly, asyncRoute(async (req, res) => {
-    const active = await Loan.countDocuments({
-      item: req.params.id,
-      itemType,
-      status: "Issued"
+app.delete(`/api/${path}/:id`, auth, asyncRoute(async (req, res) => {
+
+  const item = await Model.findById(req.params.id);
+
+  if (!item) {
+    return res.status(404).json({
+      message: "Item not found."
     });
+  }
 
-    if (active) {
-      return res.status(400).json({
-        message: "This item has active loans and cannot be deleted."
-      });
-    }
+  // Member can delete only their own items.
+  if (
+    !isStaff(req.user) &&
+    String(item.owner) !== String(req.user._id)
+  ) {
+    return res.status(403).json({
+      message: "You can only delete items from your own catalogue."
+    });
+  }
 
-    const deleted = await Model.findByIdAndDelete(req.params.id);
+  // Prevent deletion if an active loan exists.
+  const active = await Loan.countDocuments({
+    item: req.params.id,
+    itemType,
+    status: "Issued"
+  });
 
-    if (!deleted) {
-      return res.status(404).json({ message: "Item not found." });
-    }
+  if (active) {
+    return res.status(400).json({
+      message: "This item has an active loan and cannot be deleted."
+    });
+  }
 
-    res.json({ message: "Item deleted." });
-  }));
+  await Model.findByIdAndDelete(req.params.id);
+
+  res.json({
+    message: "Item deleted successfully."
+  });
+}));
 }
-
 // ---------------- EXTERNAL BOOK SEARCH ----------------
 
 
