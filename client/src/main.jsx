@@ -1616,10 +1616,10 @@ function App(){
         }
        </div>
 
-       <p className="notice">
+       {/* <p className="notice">
         Demo payment mode: this screen simulates a wallet payment and creates a receipt.
         No real money is transferred and no real wallet PIN or OTP is requested.
-       </p>
+       </p> */}
       </div>
      </div>
     }
@@ -1640,18 +1640,18 @@ function App(){
        <h3>Account & access</h3>
        <p>{user.name} · {user.email}</p>
        <span className="pill">{user.role}</span>
-       <p className="muted">
+       {/* <p className="muted">
         Your account is protected with token-based authentication.
-       </p>
+       </p> */}
       </div>
 
       <div className="panel">
        <Settings size={24}/>
        <h3>Library preferences</h3>
-       <p>Fine rate: {money(50)} per overdue day (server setting).</p>
-       <p className="muted">
+       <p>Fine rate: {money(50)} per overdue day .</p>
+       {/* <p className="muted">
         Change FINE_PER_DAY in server/.env and restart the API to adjust it.
-       </p>
+       </p> */}
       </div>
      </div>
     }
