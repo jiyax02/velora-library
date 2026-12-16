@@ -1,4 +1,5 @@
 
+
 import express from "express";
 import mongoose from "mongoose";
 import cors from "cors";
@@ -7,8 +8,6 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { randomBytes } from "crypto";
 import { User, Book, DVD, Loan, Payment } from "./models.js";
-
-
 
 dotenv.config();
 
@@ -38,9 +37,8 @@ app.use(cors({
 
 app.use(express.json({ limit: "1mb" }));
 
-
-
 // VERCEL SERVERLESS DATABASE CONNECTION
+
 let dbPromise = null;
 
 async function connectDatabase() {
@@ -68,11 +66,11 @@ async function connectDatabase() {
 }
 
 // Connect before handling API requests
+  
 app.use(asyncRoute(async (req, res, next) => {
   await connectDatabase();
   next();
 }));
-
 
 const tokenFor = user =>
   jwt.sign(
@@ -132,7 +130,7 @@ app.get("/api/health", (req, res) => {
 
 // ---------------- AUTH ----------------
 
-// Member registration: public registration can only create Member accounts.
+// Member registration
 
 app.post("/api/auth/register", asyncRoute(async (req, res) => {
   const { name, email, password, phone } = req.body;
@@ -166,8 +164,7 @@ app.post("/api/auth/register", asyncRoute(async (req, res) => {
   });
 }));
 
-// All Staff members use the same private registration code.
-// Every Staff member still has their own email and password.
+// Staff registration
 
 app.post("/api/auth/register-staff", asyncRoute(async (req, res) => {
   const { name, email, password, staffCode } = req.body;
@@ -325,7 +322,6 @@ app.delete("/api/users/:id", auth, adminOnly, asyncRoute(async (req, res) => {
 
   res.json({ message: "Member deleted." });
 }));
-
 // ---------------- BOOKS AND DVDs ----------------
 
 const models = {
@@ -336,27 +332,33 @@ const models = {
 for (const [path, Model] of Object.entries(models)) {
   const itemType = path === "books" ? "Book" : "DVD";
 
+  // GET ALL ITEMS
+
   app.get(`/api/${path}`, auth, asyncRoute(async (req, res) => {
     const query = isStaff(req.user)
       ? {}
       : { owner: req.user._id };
 
-    const items = await Model.find(query).sort({ createdAt: -1 });
+    const items = await Model.find(query)
+      .sort({ createdAt: -1 });
 
     res.json(items);
   }));
 
+  // ADD ITEM / UPDATE EXISTING COPIES
+
   app.post(`/api/${path}`, auth, asyncRoute(async (req, res) => {
-    const totalCopies = Math.max(
-      0,
-      Number(req.body.totalCopies ?? 1)
-    );
+    const requestedCopies = Number(req.body.totalCopies ?? 1);
+
+    const totalCopies = Number.isFinite(requestedCopies)
+      ? Math.max(1, Math.floor(requestedCopies))
+      : 1;
 
     const data = {
-      title: req.body.title,
-      author: req.body.author,
-      director: req.body.director,
-      isbn: req.body.isbn,
+      title: String(req.body.title || "").trim(),
+      author: String(req.body.author || "").trim(),
+      director: String(req.body.director || "").trim(),
+      isbn: String(req.body.isbn || "").trim(),
       category: req.body.category,
       description: req.body.description,
       image: req.body.image,
@@ -365,97 +367,122 @@ for (const [path, Model] of Object.entries(models)) {
       owner: isStaff(req.user) ? null : req.user._id
     };
 
-    if (!data.title?.trim()) {
+    if (!data.title) {
       return res.status(400).json({
         message: "Item title is required."
       });
     }
 
-    const item = await Model.create(data);
+    const ownerQuery = isStaff(req.user)
+      ? { owner: null }
+      : { owner: req.user._id };
 
-    res.status(201).json(item);
-  }));
+    const escapeRegex = value =>
+      value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-  app.put(`/api/${path}/:id`, auth, staffOnly, asyncRoute(async (req, res) => {
-    const current = await Model.findById(req.params.id);
+    const exactText = value => ({
+      $regex: `^${escapeRegex(value)}$`,
+      $options: "i"
+    });
 
-    if (!current) {
-      return res.status(404).json({ message: "Item not found." });
+    let duplicateQuery;
+
+    if (data.isbn) {
+      duplicateQuery = {
+        isbn: data.isbn
+      };
+    } else if (path === "books") {
+      duplicateQuery = {
+        title: exactText(data.title),
+        author: exactText(data.author)
+      };
+    } else {
+      // DVD duplicate checking by title
+      // because external DVD search may not provide ISBN/director.
+
+      duplicateQuery = {
+        title: exactText(data.title)
+      };
     }
 
-    const issued = current.totalCopies - current.availableCopies;
-
-    const total = Math.max(
-      issued,
-      Number(req.body.totalCopies ?? current.totalCopies)
-    );
-
-    const allowedFields = [
-      "title",
-      "author",
-      "director",
-      "isbn",
-      "category",
-      "description",
-      "image"
-    ];
-
-    allowedFields.forEach(field => {
-      if (req.body[field] !== undefined) {
-        current[field] = req.body[field];
-      }
+    const existingItem = await Model.findOne({
+      ...ownerQuery,
+      ...duplicateQuery
     });
 
-    current.totalCopies = total;
-    current.availableCopies = total - issued;
+    // IF ITEM ALREADY EXISTS, INCREASE COPIES
 
-    await current.save();
+    if (existingItem) {
+      const currentTotal = Number(existingItem.totalCopies || 0);
+      const currentAvailable = Number(existingItem.availableCopies || 0);
 
-    res.json(current);
+      existingItem.totalCopies = currentTotal + totalCopies;
+      existingItem.availableCopies = currentAvailable + totalCopies;
+
+      await existingItem.save();
+
+      return res.status(200).json({
+        message: `${itemType} copies increased successfully.`,
+        updated: true,
+        item: existingItem
+      });
+    }
+
+    // IF ITEM DOES NOT EXIST, CREATE NEW ITEM
+
+    const item = await Model.create(data);
+
+    return res.status(201).json({
+      message: `${itemType} added successfully.`,
+      updated: false,
+      item
+    });
   }));
 
-app.delete(`/api/${path}/:id`, auth, asyncRoute(async (req, res) => {
+  // DELETE ITEM
 
-  const item = await Model.findById(req.params.id);
+  app.delete(`/api/${path}/:id`, auth, asyncRoute(async (req, res) => {
+    const item = await Model.findById(req.params.id);
 
-  if (!item) {
-    return res.status(404).json({
-      message: "Item not found."
+    if (!item) {
+      return res.status(404).json({
+        message: "Item not found."
+      });
+    }
+
+    // Member can delete only their own items.
+
+    if (
+      !isStaff(req.user) &&
+      String(item.owner) !== String(req.user._id)
+    ) {
+      return res.status(403).json({
+        message: "You can only delete items from your own catalogue."
+      });
+    }
+
+    // Prevent deletion if an active loan exists.
+
+    const active = await Loan.countDocuments({
+      item: req.params.id,
+      itemType,
+      status: "Issued"
     });
-  }
 
-  // Member can delete only their own items.
-  if (
-    !isStaff(req.user) &&
-    String(item.owner) !== String(req.user._id)
-  ) {
-    return res.status(403).json({
-      message: "You can only delete items from your own catalogue."
+    if (active) {
+      return res.status(400).json({
+        message: "This item has an active loan and cannot be deleted."
+      });
+    }
+
+    await Model.findByIdAndDelete(req.params.id);
+
+    res.json({
+      message: "Item deleted successfully."
     });
-  }
-
-  // Prevent deletion if an active loan exists.
-  const active = await Loan.countDocuments({
-    item: req.params.id,
-    itemType,
-    status: "Issued"
-  });
-
-  if (active) {
-    return res.status(400).json({
-      message: "This item has an active loan and cannot be deleted."
-    });
-  }
-
-  await Model.findByIdAndDelete(req.params.id);
-
-  res.json({
-    message: "Item deleted successfully."
-  });
-}));
+  }));
 }
 // ---------------- EXTERNAL BOOK SEARCH ----------------
-
 
 app.get("/api/search/google-books", auth, asyncRoute(async (req, res) => {
   const q = String(req.query.q || "").trim();
@@ -489,6 +516,7 @@ app.get("/api/search/google-books", auth, asyncRoute(async (req, res) => {
   };
 
   // Google Books
+
   for (const term of searchTerms) {
     if (results.length >= 12) break;
 
@@ -527,6 +555,7 @@ app.get("/api/search/google-books", auth, asyncRoute(async (req, res) => {
   }
 
   // Open Library fallback
+
   if (results.length < 8) {
     for (const term of searchTerms) {
       if (results.length >= 12) break;
@@ -629,10 +658,15 @@ app.get("/api/search/dvds", auth, asyncRoute(async (req, res) => {
               .replace(/<[^>]*>/g, "")
               .replace(/&amp;/g, "&")
               .replace(/&quot;/g, '"'),
-            image: (show.image?.medium || "").replace(/^http:/, "https:")
+            image: (show.image?.medium || "")
+              .replace(/^http:/, "https:")
           };
         } catch (error) {
-          console.warn(`Popular DVD search failed for ${title}:`, error.message);
+          console.warn(
+            `Popular DVD search failed for ${title}:`,
+            error.message
+          );
+
           return null;
         }
       })
@@ -661,12 +695,15 @@ app.get("/api/search/dvds", auth, asyncRoute(async (req, res) => {
           .replace(/<[^>]*>/g, "")
           .replace(/&amp;/g, "&")
           .replace(/&quot;/g, '"'),
-        image: (x.show?.image?.medium || "").replace(/^http:/, "https:")
+        image: (x.show?.image?.medium || "")
+          .replace(/^http:/, "https:")
       })).filter(x => x.title);
     }
   } catch (err) {
     console.warn("TVMaze search:", err.message);
   }
+
+  // Wikipedia fallback
 
   if (!results.length) {
     try {
@@ -694,7 +731,6 @@ app.get("/api/search/dvds", auth, asyncRoute(async (req, res) => {
 
   res.json(results);
 }));
-
 // ---------------- MEMBER PORTAL ----------------
 
 app.get("/api/member/portal", auth, asyncRoute(async (req, res) => {
@@ -723,7 +759,10 @@ app.get("/api/member/portal", auth, asyncRoute(async (req, res) => {
   });
 }));
 
+
 // ---------------- LOANS ----------------
+
+// GET ALL LOANS
 
 app.get("/api/loans", auth, asyncRoute(async (req, res) => {
   const query = isStaff(req.user)
@@ -736,6 +775,9 @@ app.get("/api/loans", auth, asyncRoute(async (req, res) => {
 
   res.json(loans);
 }));
+
+
+// ISSUE / BORROW ITEM
 
 app.post("/api/loans", auth, asyncRoute(async (req, res) => {
   const { itemId, itemType, dueDate } = req.body;
@@ -810,6 +852,9 @@ app.post("/api/loans", auth, asyncRoute(async (req, res) => {
   );
 }));
 
+
+// RETURN ITEM
+
 app.patch("/api/loans/:id/return", auth, staffOnly, asyncRoute(async (req, res) => {
   const loan = await Loan.findById(req.params.id);
 
@@ -827,6 +872,7 @@ app.patch("/api/loans/:id/return", auth, staffOnly, asyncRoute(async (req, res) 
       item.totalCopies,
       item.availableCopies + 1
     );
+
     await item.save();
   }
 
@@ -845,6 +891,7 @@ app.patch("/api/loans/:id/return", auth, staffOnly, asyncRoute(async (req, res) 
 
   res.json(loan);
 }));
+
 
 // ---------------- DASHBOARD ----------------
 
@@ -903,10 +950,15 @@ app.get("/api/dashboard", auth, asyncRoute(async (req, res) => {
   });
 }));
 
+
 // ---------------- PAYMENTS ----------------
 
+// GET PAYMENTS
+
 app.get("/api/payments", auth, asyncRoute(async (req, res) => {
-  const query = isStaff(req.user) ? {} : { member: req.user._id };
+  const query = isStaff(req.user)
+    ? {}
+    : { member: req.user._id };
 
   const payments = await Payment.find(query)
     .populate("member", "name email")
@@ -915,6 +967,9 @@ app.get("/api/payments", auth, asyncRoute(async (req, res) => {
 
   res.json(payments);
 }));
+
+
+// MAKE PAYMENT
 
 app.post("/api/payments", auth, asyncRoute(async (req, res) => {
   const { loanId, method, walletAccount, demoPin } = req.body;
@@ -964,11 +1019,17 @@ app.post("/api/payments", auth, asyncRoute(async (req, res) => {
 
   const lateDays =
     loan.status === "Issued" && new Date(loan.dueDate) < new Date()
-      ? Math.ceil((Date.now() - new Date(loan.dueDate).getTime()) / 86400000)
+      ? Math.ceil(
+          (Date.now() - new Date(loan.dueDate).getTime()) / 86400000
+        )
       : 0;
 
   const dailyFine = Number(process.env.FINE_PER_DAY || 50);
-  const payableFine = Math.max(Number(loan.fine || 0), lateDays * dailyFine);
+
+  const payableFine = Math.max(
+    Number(loan.fine || 0),
+    lateDays * dailyFine
+  );
 
   if (payableFine <= 0) {
     return res.status(400).json({
@@ -977,7 +1038,10 @@ app.post("/api/payments", auth, asyncRoute(async (req, res) => {
   }
 
   const transactionRef =
-    "VLR-" + Date.now() + "-" + randomBytes(3).toString("hex").toUpperCase();
+    "VLR-" +
+    Date.now() +
+    "-" +
+    randomBytes(3).toString("hex").toUpperCase();
 
   const payment = await Payment.create({
     loan: loan._id,
@@ -991,6 +1055,7 @@ app.post("/api/payments", auth, asyncRoute(async (req, res) => {
 
   loan.fine = 0;
   loan.finePaid = true;
+
   await loan.save();
 
   res.status(201).json({
@@ -1006,6 +1071,9 @@ app.post("/api/payments", auth, asyncRoute(async (req, res) => {
     payment
   });
 }));
+
+
+// VERIFY PAYMENT
 
 app.patch("/api/payments/:id/verify", auth, staffOnly, asyncRoute(async (req, res) => {
   const status = req.body.status;
@@ -1038,6 +1106,7 @@ app.patch("/api/payments/:id/verify", auth, staffOnly, asyncRoute(async (req, re
   res.json(payment);
 }));
 
+
 // ---------------- ERROR HANDLER ----------------
 
 app.use((err, req, res, next) => {
@@ -1047,6 +1116,7 @@ app.use((err, req, res, next) => {
     message: err.message || "Server error."
   });
 });
+
 
 // ---------------- ADMIN SEED ----------------
 
@@ -1059,6 +1129,7 @@ async function seedAdmin() {
 
   if (ADMIN_EMAIL && ADMIN_PASSWORD) {
     const email = ADMIN_EMAIL.toLowerCase().trim();
+
     const existing = await User.findOne({ email });
 
     if (!existing) {
@@ -1071,41 +1142,20 @@ async function seedAdmin() {
       });
 
       console.log(`Admin account created for ${email}`);
+
     } else if (existing.role !== "Admin") {
       existing.role = "Admin";
       await existing.save();
 
       console.log(`${email} promoted to Admin`);
     }
+
   } else if (!(await User.exists({ role: "Admin" }))) {
     console.warn(
       "No Admin exists. Set ADMIN_EMAIL and ADMIN_PASSWORD in server/.env"
     );
   }
 }
-
-// ---------------- START SERVER ----------------
-
-// const port = process.env.PORT || 5000;
-
-// if (!process.env.MONGO_URI || !process.env.JWT_SECRET) {
-//   console.error("Missing MONGO_URI or JWT_SECRET in server/.env");
-//   process.exit(1);
-// }
-
-// mongoose.connect(process.env.MONGO_URI)
-//   .then(seedAdmin)
-//   .then(() => {
-//     app.listen(port, () => {
-//       console.log(`Velora API running on http://localhost:${port}`);
-//     });
-//   })
-//   .catch(err => {
-//     console.error("MongoDB connection failed:", err.message);
-//     process.exit(1);
-//   });
-
-// ---------------- VERCEL EXPORT ----------------
 
 
 // ---------------- SERVER START / VERCEL EXPORT ----------------
@@ -1128,4 +1178,3 @@ if (!isVercel) {
 }
 
 export default app;
-
