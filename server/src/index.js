@@ -855,12 +855,22 @@ app.post("/api/loans", auth, asyncRoute(async (req, res) => {
 
 // RETURN ITEM
 
-app.patch("/api/loans/:id/return", auth, staffOnly, asyncRoute(async (req, res) => {
+app.patch("/api/loans/:id/return", auth, asyncRoute(async (req, res) => {
   const loan = await Loan.findById(req.params.id);
 
-  if (!loan || loan.status === "Returned") {
+  if (!loan || loan.status !== "Issued") {
     return res.status(404).json({
       message: "Active loan not found."
+    });
+  }
+
+  // Member sirf apni borrowed book/DVD return kar sakta hai
+  if (
+    !isStaff(req.user) &&
+    String(loan.member) !== String(req.user._id)
+  ) {
+    return res.status(403).json({
+      message: "You can only return your own borrowed items."
     });
   }
 
@@ -891,7 +901,6 @@ app.patch("/api/loans/:id/return", auth, staffOnly, asyncRoute(async (req, res) 
 
   res.json(loan);
 }));
-
 
 // ---------------- DASHBOARD ----------------
 

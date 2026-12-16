@@ -1385,7 +1385,7 @@ if (response.data.updated) {
         </div>
        </div>
 
-       <LoanTable loans={myLoans} staff={false}/>
+       <LoanTable loans={myLoans} staff={false}  onReturn={returnItem}/>
       </div>
      </div>
     }
@@ -1959,7 +1959,12 @@ if (response.data.updated) {
         No money will be transferred.
        </small>
       </>}
-
+{modal === "Payment" && error && (
+  <div className="error">
+    <AlertCircle size={17} />
+    {error}
+  </div>
+)}
       <div className="modal-actions">
        <button type="button" className="outline-btn" onClick={()=>setModal("")}>
         Cancel
@@ -2083,11 +2088,14 @@ function LoanTable({loans,staff,onReturn}){
        </td>
 
        <td data-label="Action">
-        {l.status==="Issued"&&staff&&
-         <button className="small-primary" onClick={()=>onReturn(l)}>
-          <RotateCcw size={14}/> Return
-         </button>
-        }
+        {l.status === "Issued" && onReturn && (
+  <button
+    className="small-primary"
+    onClick={() => onReturn(l)}
+  >
+    <RotateCcw size={14}/> Return
+  </button>
+)}
        </td>
       </tr>
      )}
